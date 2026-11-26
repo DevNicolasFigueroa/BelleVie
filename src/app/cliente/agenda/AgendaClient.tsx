@@ -76,19 +76,16 @@ export default function AgendaClient({ treatments, initialOptions }: AgendaClien
         if (!token) return;
 
         const dateStr = getFormattedDate(selectedDate);
-        const res = await fetch(`${process.env.NEXT_PUBLIC_XANO_BASE_URL}/appointment?date=${dateStr}`, {
+        // /availability devuelve las horas ocupadas del día (citas confirmadas
+        // o reservadas en un carrito). No usamos /appointment: para un cliente
+        // solo trae sus propias citas, así que nunca veía las de otros.
+        const res = await fetch(`${process.env.NEXT_PUBLIC_XANO_BASE_URL}/availability?date=${dateStr}`, {
           headers: { Authorization: `Bearer ${token}` }
         });
         if (!res.ok) return;
 
-        const appointments = await res.json();
-        const booked = new Set<string>();
-        appointments.forEach((apt: { date: string; status: string; deposit_status: string; time: string }) => {
-          if (apt.date === dateStr && apt.status === "confirmed" && apt.deposit_status === "paid") {
-            booked.add(apt.time);
-          }
-        });
-        setBookedHours(booked);
+        const takenTimes: string[] = await res.json();
+        setBookedHours(new Set(takenTimes));
       } catch (err) {
         console.error("Error fetching booked hours:", err);
       }
