@@ -1,17 +1,11 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { getToken } from "@/lib/auth";
 
 interface Message {
   role: "user" | "assistant";
   content: string;
   timestamp: Date;
-}
-
-interface CatalogData {
-  treatments: Record<string, unknown>[];
-  products: Record<string, unknown>[];
 }
 
 export default function FloatingChat() {
@@ -25,41 +19,7 @@ export default function FloatingChat() {
   ]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [catalogData, setCatalogData] = useState<CatalogData | null>(null);
-  const [hasLoadedCatalog, setHasLoadedCatalog] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const loadCatalog = async () => {
-      try {
-        const token = getToken();
-        if (!token) return;
-
-        const [treatmentsRes, productsRes] = await Promise.all([
-          fetch("/api/xano/treatments", {
-            headers: { Authorization: `Bearer ${token}` },
-          }),
-          fetch("/api/xano/products", {
-            headers: { Authorization: `Bearer ${token}` },
-          }),
-        ]);
-
-        if (treatmentsRes.ok && productsRes.ok) {
-          const treatments = await treatmentsRes.json();
-          const products = await productsRes.json();
-          setCatalogData({ treatments, products });
-        }
-        setHasLoadedCatalog(true);
-      } catch (e) {
-        console.error("Error cargando catálogo:", e);
-        setHasLoadedCatalog(true);
-      }
-    };
-
-    if (isOpen && !hasLoadedCatalog) {
-      loadCatalog();
-    }
-  }, [isOpen, hasLoadedCatalog]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -79,9 +39,10 @@ export default function FloatingChat() {
     setIsLoading(true);
 
     try {
+      // El catálogo lo arma el servidor; aquí solo viajan los mensajes.
       const conversationHistory = messages.map((msg) => ({
-        role: msg.role === "user" ? "user" : "model",
-        parts: [{ text: msg.content }],
+        role: msg.role,
+        content: msg.content,
       }));
 
       const response = await fetch("/api/chat", {
@@ -90,7 +51,6 @@ export default function FloatingChat() {
         body: JSON.stringify({
           message: input,
           conversationHistory,
-          catalogData,
         }),
       });
 
@@ -111,7 +71,7 @@ export default function FloatingChat() {
           },
         ]);
       }
-    } catch (error) {
+    } catch {
       setMessages((prev) => [
         ...prev,
         { role: "assistant", content: "Disculpa, hubo un error. Intenta nuevamente.", timestamp: new Date() },

@@ -62,8 +62,36 @@ query appointment verb=POST {
     var $deposit {
       value = $price / 2
     }
-  
-    // 6. Create the appointment record
+
+    // 6. Validate the slot server-side. The frontend hides weekends, past days
+    // and taken hours, but none of that stops a direct API call.
+    // Clinic hours: Monday to Friday (ISO day 1-5).
+    precondition (($input.date|format_timestamp:"N":"UTC"|to_int) <= 5) {
+      error_type = "inputerror"
+      error = "La clínica atiende de lunes a viernes"
+    }
+
+    // Not in the past (Santiago local date)
+    precondition (($input.date|to_text) >= ("now"|format_timestamp:"Y-m-d":"America/Santiago")) {
+      error_type = "inputerror"
+      error = "No se puede agendar en una fecha pasada"
+    }
+
+    // A slot is taken when a confirmed appointment holds it, or a pending one
+    // was created in the last 30 minutes (a cart hold; older pending
+    // appointments from abandoned carts expire and free the slot).
+    // Keep this rule in sync with api/content/availability_GET.xs.
+    db.query appointment {
+      where = $db.appointment.date == $input.date && $db.appointment.time == $input.time && ($db.appointment.status == "confirmed" || ($db.appointment.status == "pending" && $db.appointment.created_at >= ("now"|transform_timestamp:"-30 minutes":"UTC")))
+      return = {type: "exists"}
+    } as $slot_taken
+
+    precondition ($slot_taken == false) {
+      error_type = "inputerror"
+      error = "Ese horario ya no está disponible"
+    }
+
+    // 7. Create the appointment record
     db.add appointment {
       data = {
         client_id     : $auth.id
@@ -78,6 +106,28 @@ query appointment verb=POST {
         created_at    : now
       }
     } as $appointment
+
+    // 8. Close the race window: two requests can both pass the check above
+    // before either inserts. The earliest record (lowest id) keeps the slot;
+    // any later one removes itself and fails.
+    db.query appointment {
+      where = $db.appointment.date == $input.date && $db.appointment.time == $input.time && $db.appointment.id < $appointment.id && ($db.appointment.status == "confirmed" || ($db.appointment.status == "pending" && $db.appointment.created_at >= ("now"|transform_timestamp:"-30 minutes":"UTC")))
+      return = {type: "exists"}
+    } as $lost_race
+
+    conditional {
+      if ($lost_race) {
+        db.del appointment {
+          field_name = "id"
+          field_value = $appointment.id
+        }
+
+        precondition (false) {
+          error_type = "inputerror"
+          error = "Ese horario ya no está disponible"
+        }
+      }
+    }
   }
 
   response = $appointment
