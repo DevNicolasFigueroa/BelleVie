@@ -50,16 +50,11 @@ query "internal/appointment/{id}/mark-paid" verb=POST {
     }
   
     // Validar que el monto pagado coincida con el abono esperado en la cita
-    conditional {
-      if ($input.amount != $appointment.deposit_amount) {
-        return {
-          value = {
-            error   : "amount mismatch"
-            expected: $appointment.deposit_amount
-            received: $input.amount
-          }
-        }
-      }
+    // Responde con un error real (no un 200 con {error}) para que Next.js no
+    // lo tome como sincronización exitosa y muestre "pago confirmado".
+    precondition ($input.amount == $appointment.deposit_amount) {
+      error_type = "inputerror"
+      error = "amount mismatch"
     }
   
     // Actualizar la cita: confirmar el estado y marcar el abono como pagado

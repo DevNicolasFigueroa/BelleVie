@@ -46,13 +46,12 @@ query "internal/order/{id}/mark-paid" verb=POST {
           field_value = $input.id
           data = {payment_status: "failed"}
         }
-      
-        return {
-          value = {
-            error   : "amount mismatch"
-            expected: $order.total
-            received: $input.amount
-          }
+
+        // Error real (no un 200 con {error}): así el commit de Next.js lo
+        // trata como fallo de sincronización y no muestra "pago confirmado".
+        precondition (false) {
+          error_type = "inputerror"
+          error = "amount mismatch"
         }
       }
     }
