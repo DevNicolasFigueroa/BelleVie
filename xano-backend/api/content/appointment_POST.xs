@@ -72,9 +72,18 @@ query appointment verb=POST {
     }
 
     // Not in the past (Santiago local date)
-    precondition (($input.date|to_text) >= ("now"|format_timestamp:"Y-m-d":"America/Santiago")) {
+    var $today_cl {
+      value = now|format_timestamp:"Y-m-d":"America/Santiago"
+    }
+
+    precondition (($input.date|to_text) >= $today_cl) {
       error_type = "inputerror"
       error = "No se puede agendar en una fecha pasada"
+    }
+
+    // Start of the 30-minute window during which a pending appointment holds its slot
+    var $hold_cutoff {
+      value = now|transform_timestamp:"-30 minutes":"UTC"
     }
 
     // A slot is taken when a confirmed appointment holds it, or a pending one
@@ -82,7 +91,7 @@ query appointment verb=POST {
     // appointments from abandoned carts expire and free the slot).
     // Keep this rule in sync with api/content/availability_GET.xs.
     db.query appointment {
-      where = $db.appointment.date == $input.date && $db.appointment.time == $input.time && ($db.appointment.status == "confirmed" || ($db.appointment.status == "pending" && $db.appointment.created_at >= ("now"|transform_timestamp:"-30 minutes":"UTC")))
+      where = $db.appointment.date == $input.date && $db.appointment.time == $input.time && ($db.appointment.status == "confirmed" || ($db.appointment.status == "pending" && $db.appointment.created_at >= $hold_cutoff))
       return = {type: "exists"}
     } as $slot_taken
 
@@ -111,7 +120,7 @@ query appointment verb=POST {
     // before either inserts. The earliest record (lowest id) keeps the slot;
     // any later one removes itself and fails.
     db.query appointment {
-      where = $db.appointment.date == $input.date && $db.appointment.time == $input.time && $db.appointment.id < $appointment.id && ($db.appointment.status == "confirmed" || ($db.appointment.status == "pending" && $db.appointment.created_at >= ("now"|transform_timestamp:"-30 minutes":"UTC")))
+      where = $db.appointment.date == $input.date && $db.appointment.time == $input.time && $db.appointment.id < $appointment.id && ($db.appointment.status == "confirmed" || ($db.appointment.status == "pending" && $db.appointment.created_at >= $hold_cutoff))
       return = {type: "exists"}
     } as $lost_race
 
