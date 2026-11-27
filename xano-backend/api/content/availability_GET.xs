@@ -11,8 +11,12 @@ query availability verb=GET {
   }
 
   stack {
+    var $hold_cutoff {
+      value = now|transform_timestamp:"-30 minutes":"UTC"
+    }
+
     db.query appointment {
-      where = $db.appointment.date == $input.date && ($db.appointment.status == "confirmed" || ($db.appointment.status == "pending" && $db.appointment.created_at >= ("now"|transform_timestamp:"-30 minutes":"UTC")))
+      where = $db.appointment.date == $input.date && ($db.appointment.status == "confirmed" || ($db.appointment.status == "pending" && $db.appointment.created_at >= $hold_cutoff))
       return = {type: "list"}
     } as $slots
 
